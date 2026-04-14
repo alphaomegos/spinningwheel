@@ -4,14 +4,15 @@
   const labelLayer = document.getElementById("wheel-label-layer");
   const spinForm = document.getElementById("spin-form");
   const spinButton = document.getElementById("spin-button");
-  const helperElement = document.getElementById("spin-helper");
   const winnerBanner = document.getElementById("winner-banner");
   const winnerNameElement = document.getElementById("winner-name");
   const historyList = document.getElementById("history-list");
   const historyEmpty = document.getElementById("history-empty");
+  const historyMoreButton = document.getElementById("history-more-button");
   const totalSpinsElement = document.getElementById("stat-total-spins");
   const mostWinsElement = document.getElementById("stat-most-wins");
   const lessWinsElement = document.getElementById("stat-less-wins");
+  const participantRows = Array.from(document.querySelectorAll(".participant-row"));
 
   if (
     !dataElement ||
@@ -19,11 +20,11 @@
     !labelLayer ||
     !spinForm ||
     !spinButton ||
-    !helperElement ||
     !winnerBanner ||
     !winnerNameElement ||
     !historyList ||
     !historyEmpty ||
+    !historyMoreButton ||
     !totalSpinsElement ||
     !mostWinsElement ||
     !lessWinsElement
@@ -31,7 +32,7 @@
     return;
   }
 
-  let wheelData = { enabledNames: [], lastWinner: "" };
+  let wheelData = { enabledNames: [], lastWinner: "", totalSpins: 0 };
 
   try {
     wheelData = JSON.parse(dataElement.textContent || "{}");
@@ -41,6 +42,7 @@
 
   const enabledNames = Array.isArray(wheelData.enabledNames) ? wheelData.enabledNames : [];
   const lastWinner = typeof wheelData.lastWinner === "string" ? wheelData.lastWinner : "";
+  let totalSpins = Number.isFinite(wheelData.totalSpins) ? wheelData.totalSpins : 0;
 
   const segmentColors = [
     "#22c55e",
@@ -55,9 +57,12 @@
     "#ec4899",
   ];
 
+  const svgNS = "http://www.w3.org/2000/svg";
   let currentRotation = 0;
 
   renderWheel(enabledNames);
+  paintParticipants();
+  updateHistoryMoreButton();
 
   if (lastWinner) {
     alignWheelToWinner(lastWinner);
@@ -67,12 +72,10 @@
     event.preventDefault();
 
     if (enabledNames.length === 0) {
-      helperElement.textContent = "No enabled participants.";
       return;
     }
 
     spinButton.disabled = true;
-    helperElement.textContent = "Spinning...";
 
     try {
       const response = await fetch("/spin", {
@@ -99,13 +102,59 @@
         updateWinner(winnerName);
         updateHistory(result.recentSpins || []);
         updateStats(result.totalSpins, result.mostWinsName, result.lessWinsName);
-        helperElement.textContent = `Winner: ${winnerName}`;
         spinButton.disabled = false;
       });
     } catch (error) {
       console.error(error);
-      helperElement.textContent = "Spin failed. Please try again.";
       spinButton.disabled = false;
+    }
+  });
+
+  historyMoreButton.addEventListener("click", async () => {
+    const offset = historyList.querySelectorAll(".history-row").length;
+
+    historyMoreButton.disabled = true;
+    historyMoreButton.textContent = "Loading...";
+
+    try {
+      const response = await fetch(`/api/spins?offset=${offset}&limit=10`, {
+        headers: {
+          "Accept": "application/json"
+        }
+      });
+
+      if (!response.ok) {
+        const message = await response.text();
+        throw new Error(message || "Load failed");
+      }
+
+      const result = await response.json();
+
+      appendHistoryRows(Array.isArray(result.spins) ? result.spins : []);
+
+      if (Number.isFinite(result.totalSpins)) {
+        totalSpins = result.totalSpins;
+      }
+
+      updateHistoryMoreButton();
+    } catch (error) {
+      console.error(error);
+      historyMoreButton.disabled = false;
+      historyMoreButton.textContent = "Show 10 more";
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    renderWheel(enabledNames);
+
+    if (lastWinner) {
+      alignWheelToWinner(lastWinner);
+    } else {
+      wheelElement.style.transition = "none";
+      wheelElement.style.transform = `rotate(${currentRotation}deg)`;
+      requestAnimationFrame(() => {
+        wheelElement.style.transition = "";
+      });
     }
   });
 
@@ -128,19 +177,62 @@
     wheelElement.style.background = `conic-gradient(${segments.join(", ")})`;
 
     const wheelSize = wheelElement.clientWidth;
-    const labelRadius = wheelSize * 0.34;
-    const labelWidth = Math.max(58, Math.min(78, Math.floor(wheelSize * 0.19)));
+    const center = wheelSize / 2;
+    const textRadius = wheelSize * 0.355;
+    const fontSize = names.length >= 18 ? 10 : names.length >= 14 ? 11 : 12;
+    const maxChars = names.length >= 18 ? 10 : 12;
 
-    names.forEach((name, index) => {
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("class", "wheel-label-svg");
+    svg.setAttribute("viewBox", `0 0 ${wheelSize} ${wheelSize}`);
+
+    names.forEach((rawName, index) => {
+      const name = shortenName(rawName, maxChars);
       const centerAngle = index * step + step / 2;
-      const label = document.createElement("div");
-      label.className = "wheel-label";
-      label.style.width = `${labelWidth}px`;
-      label.style.marginLeft = `${-labelWidth / 2}px`;
-      label.style.transform = `translate(-50%, -50%) rotate(${centerAngle}deg) translateY(-${labelRadius}px) rotate(-${centerAngle}deg)`;
-      label.textContent = name;
-      labelLayer.appendChild(label);
+      const theta = (centerAngle - 90) * Math.PI / 180;
+
+      const x = center + Math.cos(theta) * textRadius;
+      const y = center + Math.sin(theta) * textRadius;
+
+      const text = document.createElementNS(svgNS, "text");
+      text.setAttribute("class", "wheel-label-text");
+      text.setAttribute("x", x.toFixed(2));
+      text.setAttribute("y", y.toFixed(2));
+      text.setAttribute("font-size", `${fontSize}px`);
+      text.setAttribute("transform", `rotate(${centerAngle - 90} ${x.toFixed(2)} ${y.toFixed(2)})`);
+      text.textContent = name;
+
+      svg.appendChild(text);
     });
+
+    labelLayer.appendChild(svg);
+  }
+
+  function shortenName(name, maxChars) {
+    if (name.length <= maxChars) {
+      return name;
+    }
+
+    const parts = name.split(" ");
+    if (parts.length >= 2) {
+      return `${parts[0]} ${parts[1]}`;
+    }
+
+    return name.slice(0, maxChars);
+  }
+
+  function paintParticipants() {
+    let activeIndex = 0;
+
+    for (const row of participantRows) {
+      if (row.classList.contains("is-disabled")) {
+        row.style.removeProperty("--participant-accent");
+        continue;
+      }
+
+      row.style.setProperty("--participant-accent", segmentColors[activeIndex % segmentColors.length]);
+      activeIndex += 1;
+    }
   }
 
   function baseRotationForWinner(index, total) {
@@ -192,6 +284,18 @@
     if (!Array.isArray(spins) || spins.length === 0) {
       historyList.classList.add("is-hidden");
       historyEmpty.classList.remove("is-hidden");
+      updateHistoryMoreButton();
+      return;
+    }
+
+    historyList.classList.remove("is-hidden");
+    historyEmpty.classList.add("is-hidden");
+    appendHistoryRows(spins);
+    updateHistoryMoreButton();
+  }
+
+  function appendHistoryRows(spins) {
+    if (!Array.isArray(spins) || spins.length === 0) {
       return;
     }
 
@@ -216,10 +320,21 @@
     }
   }
 
-  function updateStats(totalSpins, mostWinsName, lessWinsName) {
+  function updateStats(nextTotalSpins, mostWinsName, lessWinsName) {
+    totalSpins = Number.isFinite(nextTotalSpins) ? nextTotalSpins : totalSpins;
     totalSpinsElement.textContent = `total ${totalSpins} spins`;
     mostWinsElement.textContent = mostWinsName || "—";
     lessWinsElement.textContent = lessWinsName || "—";
+    updateHistoryMoreButton();
+  }
+
+  function updateHistoryMoreButton() {
+    const loaded = historyList.querySelectorAll(".history-row").length;
+    const shouldShow = totalSpins > loaded;
+
+    historyMoreButton.classList.toggle("is-hidden", !shouldShow);
+    historyMoreButton.disabled = false;
+    historyMoreButton.textContent = "Show 10 more";
   }
 
   function mod(value, divisor) {

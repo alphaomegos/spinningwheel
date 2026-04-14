@@ -60,6 +60,7 @@ type spinRecord struct {
 type wheelClientData struct {
 	EnabledNames []string `json:"enabledNames"`
 	LastWinner   string   `json:"lastWinner"`
+	TotalSpins   int      `json:"totalSpins"`
 }
 
 type app struct {
@@ -197,6 +198,7 @@ func (a *app) routes() {
 	a.mux.HandleFunc("/employees/add", a.requireAuth(a.handleAddEmployee))
 	a.mux.HandleFunc("/employees/delete", a.requireAuth(a.handleDeleteEmployee))
 	a.mux.HandleFunc("/spin", a.requireAuth(a.handleSpin))
+	a.mux.HandleFunc("/api/spins", a.requireAuth(a.handleGetSpins))
 	a.mux.HandleFunc("/", a.requireAuth(a.handleIndex))
 }
 
@@ -412,6 +414,63 @@ func (a *app) handleSpin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+func (a *app) handleGetSpins(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	offset := 0
+	limit := 10
+
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 {
+			http.Error(w, "bad offset", http.StatusBadRequest)
+			return
+		}
+		offset = value
+	}
+
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value <= 0 {
+			http.Error(w, "bad limit", http.StatusBadRequest)
+			return
+		}
+		if value > 100 {
+			value = 100
+		}
+		limit = value
+	}
+
+	spins, err := a.listSpinsPage(limit, offset)
+	if err != nil {
+		log.Printf("list spins page: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	totalSpins, err := a.countTotalSpins()
+	if err != nil {
+		log.Printf("count total spins in api: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(struct {
+		Spins      []spinRecord `json:"spins"`
+		TotalSpins int          `json:"totalSpins"`
+		HasMore    bool         `json:"hasMore"`
+	}{
+		Spins:      spins,
+		TotalSpins: totalSpins,
+		HasMore:    offset+len(spins) < totalSpins,
+	})
+}
+
 func wantsJSON(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "application/json")
 }
@@ -474,6 +533,7 @@ func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
 		LessWinsName: lessWinsName,
 		WheelData: wheelClientData{
 			EnabledNames: enabledNamesFromEmployees(employees),
+			TotalSpins:   totalSpins,
 		},
 	}
 
@@ -603,12 +663,16 @@ func selectRandomEnabledEmployee(tx *sql.Tx) (employee, error) {
 }
 
 func (a *app) listRecentSpins(limit int) ([]spinRecord, error) {
+	return a.listSpinsPage(limit, 0)
+}
+
+func (a *app) listSpinsPage(limit, offset int) ([]spinRecord, error) {
 	rows, err := a.db.Query(`
 SELECT id, employee_name_snapshot, created_at
 FROM spins
 ORDER BY id DESC
-LIMIT ?
-`, limit)
+LIMIT ? OFFSET ?
+`, limit, offset)
 	if err != nil {
 		return nil, err
 	}

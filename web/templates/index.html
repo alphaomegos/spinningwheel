@@ -12,8 +12,10 @@
       <div class="wheel-block">
         <div class="wheel-left">
           <div id="winner-banner" class="winner-banner{{if .HasWinner}}{{else}} is-hidden{{end}}">
-            <div class="winner-label">Last winner</div>
-            <div id="winner-name" class="winner-name">{{.LastWinner}}</div>
+            <div class="winner-line">
+              <span>Last winner</span>
+              <span id="winner-name">{{.LastWinner}}</span>
+            </div>
           </div>
 
           <div class="wheel-stage">
@@ -31,8 +33,6 @@
               </div>
             </div>
           </div>
-
-          <p id="spin-helper" class="spin-helper" aria-live="polite">{{if eq .EnabledCount 0}}No enabled participants.{{end}}</p>
         </div>
 
         <div class="participants-column">
@@ -98,6 +98,13 @@
       </div>
 
       <p id="history-empty" class="muted{{if .RecentSpins}} is-hidden{{end}}">No spins yet.</p>
+
+      <button
+        id="history-more-button"
+        type="button"
+        class="history-more-button{{if le .TotalSpins (len .RecentSpins)}} is-hidden{{end}}">
+        Show 10 more
+      </button>
     </section>
   </main>
 
