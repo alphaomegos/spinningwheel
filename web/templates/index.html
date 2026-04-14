@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Wheel</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <main class="page-grid">
+    <section class="card wheel-card">
+      <div class="wheel-block">
+        <div class="wheel-left">
+          <div id="winner-banner" class="winner-banner{{if .HasWinner}}{{else}} is-hidden{{end}}">
+            <div class="winner-label">Last winner</div>
+            <div id="winner-name" class="winner-name">{{.LastWinner}}</div>
+          </div>
+
+          <div class="wheel-stage">
+            <div class="wheel-shell">
+              <div class="wheel-pointer"></div>
+
+              <div id="wheel-body" class="wheel-body">
+                <div id="wheel-label-layer" class="wheel-label-layer"></div>
+              </div>
+
+              <div class="wheel-hub">
+                <form method="post" action="/spin" class="spin-form" id="spin-form">
+                  <button id="spin-button" type="submit" class="spin-center-button" {{if eq .EnabledCount 0}}disabled{{end}}>Spin</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <p id="spin-helper" class="spin-helper" aria-live="polite">{{if eq .EnabledCount 0}}No enabled participants.{{end}}</p>
+        </div>
+
+        <div class="participants-column">
+          <div id="participants-list" class="participants-list">
+            {{range .Employees}}
+              <div class="participant-row{{if .Enabled}}{{else}} is-disabled{{end}}">
+                <form method="post" action="/employees/toggle" class="participant-toggle-form">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="participant-toggle-button">{{.Name}}</button>
+                </form>
+
+                <form method="post" action="/employees/delete" class="participant-delete-form" onsubmit="return confirm('Delete {{.Name}} permanently?');">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="participant-delete-button" aria-label="Delete {{.Name}}">×</button>
+                </form>
+              </div>
+            {{end}}
+          </div>
+
+          <form method="post" action="/employees/add" class="participant-add-form">
+            <div class="participant-add-row">
+              <input id="employee-name" name="name" type="text" placeholder="Игги П" required>
+              <button type="submit" class="participant-add-button">Add</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section class="card status-card">
+      <h2>Status</h2>
+      <dl class="meta">
+        <dt>Server time</dt>
+        <dd>{{.Now}}</dd>
+
+        <dt>Healthcheck</dt>
+        <dd><code>/health</code></dd>
+
+        <dt>Employees</dt>
+        <dd>{{.EnabledCount}} enabled / {{.TotalCount}} total</dd>
+
+        <dt>Spin history</dt>
+        <dd id="stat-total-spins">total {{.TotalSpins}} spins</dd>
+
+        <dt>Most wins</dt>
+        <dd id="stat-most-wins">{{.MostWinsName}}</dd>
+
+        <dt>Less wins</dt>
+        <dd id="stat-less-wins">{{.LessWinsName}}</dd>
+      </dl>
+    </section>
+
+    <section class="card recent-card full-span">
+      <h2>Recent spins</h2>
+
+      <div id="history-list" class="history-list{{if not .RecentSpins}} is-hidden{{end}}">
+        {{range .RecentSpins}}
+          <div class="history-row">
+            <span class="history-name">{{.EmployeeName}}</span>
+            <span class="history-time">{{.CreatedAt}}</span>
+          </div>
+        {{end}}
+      </div>
+
+      <p id="history-empty" class="muted{{if .RecentSpins}} is-hidden{{end}}">No spins yet.</p>
+    </section>
+  </main>
+
+  <script id="wheel-data" type="application/json">{{toJSON .WheelData}}</script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

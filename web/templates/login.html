@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Wheel Login</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="login-page">
+  <main class="card auth-card">
+    <h1>Wheel</h1>
+    <p class="muted">Enter the shared password to open the wheel.</p>
+
+    {{if .Error}}
+      <div class="alert">{{.Error}}</div>
+    {{end}}
+
+    <form method="post" action="/login" class="stack">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required autofocus>
+      <button type="submit">Enter</button>
+    </form>
+  </main>
+</body>
+</html>
